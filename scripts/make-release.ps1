@@ -1,9 +1,9 @@
-# Priprema predaje prema uputama (9.2):
+﻿# Priprema predaje prema uputama (9.2):
 #   1. flutter clean + build Windows aplikacije (Release) i Android APK-a (Release)
 #   2. pravi release\fit-build-<datum>.zip sa strukturom iz uputa:
 #        mobile\build\app\outputs\flutter-apk\app-release.apk
 #        desktop\build\windows\x64\runner\Release\
-#   3. pravi .env-tajne.zip (zasticen lozinkom, AES-256) umjesto .env fajla
+#   3. pravi .env-tajne.zip (zasticen lozinkom, ZipCrypto: otvara se i u Windows Exploreru) umjesto .env fajla
 #
 #   powershell -File scripts\make-release.ps1 -SecretsPassword "<lozinka>"
 #
@@ -63,7 +63,7 @@ Remove-Item $staging -Recurse -Force
 Write-Host '4/4 .env-tajne.zip'
 $secrets = "$root\.env-tajne.zip"
 Remove-Item $secrets -ErrorAction SilentlyContinue
-& $sevenZip a -tzip -mem=AES256 "-p$SecretsPassword" $secrets "$root\.env" | Out-Null
+& $sevenZip a -tzip -mem=ZipCrypto "-p$SecretsPassword" $secrets "$root\.env" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Izrada .env-tajne.zip nije uspjela.' }
 
 Write-Host ''
