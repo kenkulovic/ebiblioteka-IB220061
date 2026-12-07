@@ -24,7 +24,9 @@ function Invoke-Sql([string]$query) {
 }
 
 function Stop-Port([int]$port) {
+    # Gase se samo lokalni API (dotnet) i lazni PayPal (python); port moze drzati i Docker, koji se ne smije ugasiti.
     Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -match '^(dotnet|python|eBiblioteka\.)' } |
         ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 }
 

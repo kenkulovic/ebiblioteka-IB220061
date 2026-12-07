@@ -35,37 +35,10 @@ class _MembersScreenState extends State<MembersScreen> {
     }
   }
 
-  Future<void> _details(Member member) =>
-      showDialog<void>(context: context, builder: (_) => _MemberDetailsDialog(member: member));
-
-  Future<void> _block(Member member) async {
-    final reason = await askReason(
-      context,
-      title: 'Blokiranje člana',
-      description: '${member.fullName} (${member.membershipNumber}) neće moći rezervisati ni posuđivati knjige.',
-      hint: 'Razlog blokiranja',
-      minLength: 10,
-      confirmText: 'Blokiraj',
-    );
-    if (reason == null || !mounted) return;
-
-    final api = context.read<AppState>().api;
-    final ok = await runAction(context, () => api.blockMember(member.id, reason), success: 'Član je blokiran.');
-    if (ok) _listKey.currentState?.reload();
-  }
-
-  Future<void> _unblock(Member member) async {
-    final yes = await confirm(
-      context,
-      title: 'Odblokiranje člana',
-      message: 'Odblokirati člana ${member.fullName}?',
-      confirmText: 'Odblokiraj',
-    );
-    if (!yes || !mounted) return;
-
-    final api = context.read<AppState>().api;
-    final ok = await runAction(context, () => api.unblockMember(member.id), success: 'Član je odblokiran.');
-    if (ok) _listKey.currentState?.reload();
+  // Detalji člana; blokiranje i aktiviranje su u detaljima, pa se lista osvježava nakon zatvaranja.
+  Future<void> _details(Member member) async {
+    await showDialog<void>(context: context, builder: (_) => _MemberDetailsDialog(member: member));
+    _listKey.currentState?.reload();
   }
 
   @override
@@ -132,56 +105,125 @@ class _MembersScreenState extends State<MembersScreen> {
                 child: Text('Blokiran', style: TextStyle(color: Theme.of(context).colorScheme.error)),
               )
             : const Text('Aktivan')),
-        DataCell(Row(children: [
-          TextButton(
-            key: ValueKey('member-details-${m.id}'),
-            onPressed: () => _details(m),
-            child: const Text('Detalji'),
-          ),
-          m.isBlocked
-              ? TextButton(onPressed: () => _unblock(m), child: const Text('Odblokiraj'))
-              : TextButton(onPressed: () => _block(m), child: const Text('Blokiraj')),
-        ])),
+        DataCell(TextButton(
+          key: ValueKey('member-details-${m.id}'),
+          onPressed: () => _details(m),
+          child: const Text('Detalji'),
+        )),
       ]),
     );
   }
 }
 
 
-/// Detalji člana: lični podaci i historija (posudbe, rezervacije, zakasnine).
-class _MemberDetailsDialog extends StatelessWidget {
+/// Detalji člana: lični podaci, blokiranje / aktiviranje i historija (posudbe, rezervacije, zakasnine).
+class _MemberDetailsDialog extends StatefulWidget {
   const _MemberDetailsDialog({required this.member});
 
   final Member member;
 
   @override
+  State<_MemberDetailsDialog> createState() => _MemberDetailsDialogState();
+}
+
+class _MemberDetailsDialogState extends State<_MemberDetailsDialog> {
+  static const _maxLoans = 3;
+
+  late Member member = widget.member;
+
+  LibraryApi get _api => context.read<AppState>().api;
+
+  Future<void> _block() async {
+    final reason = await askReason(
+      context,
+      title: 'Blokiranje člana',
+      description: '${member.fullName} (${member.membershipNumber}) neće moći rezervisati ni posuđivati knjige. '
+          'Već izdate posudbe ostaju aktivne.',
+      hint: 'Razlog blokiranja',
+      minLength: 10,
+      confirmText: 'Blokiraj',
+    );
+    if (reason == null || !mounted) return;
+
+    try {
+      final updated = await _api.blockMember(member.id, reason);
+      if (!mounted) return;
+      setState(() => member = updated);
+      showMessage(context, 'Član ${member.fullName} je blokiran.');
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _activate() async {
+    final yes = await confirm(
+      context,
+      title: 'Aktiviranje člana',
+      message: 'Ponovo aktivirati člana ${member.fullName}?',
+      confirmText: 'Aktiviraj',
+    );
+    if (!yes || !mounted) return;
+
+    try {
+      final updated = await _api.unblockMember(member.id);
+      if (!mounted) return;
+      setState(() => member = updated);
+      showMessage(context, 'Član ${member.fullName} je ponovo aktivan.');
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final api = context.read<AppState>().api;
+    final api = _api;
+    final scheme = Theme.of(context).colorScheme;
 
     return AlertDialog(
-      title: DialogTitle('Član: ${member.fullName}'),
+      title: const DialogTitle('Detalji člana'),
       content: SizedBox(
-        width: 640,
-        height: 520,
+        width: 680,
+        height: 540,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ApiImage(
               url: member.hasProfileImage ? api.memberImageUrl(member.id) : null,
-              width: 80,
-              height: 80,
+              width: 90,
+              height: 90,
               icon: Icons.person,
             ),
             const SizedBox(width: 16),
             Expanded(
-              child: Wrap(spacing: 24, runSpacing: 4, children: [
-                Text('Broj karte: ${member.membershipNumber}'),
-                Text('E-mail: ${member.email}'),
-                Text('Telefon: ${member.phoneNumber ?? '—'}'),
-                Text('Grad: ${member.cityName}'),
-                Text('Član od: ${formatDate(member.createdAt)}'),
-                Text(member.isBlocked ? 'Status: blokiran (${member.blockReason ?? ''})' : 'Status: aktivan'),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(member.fullName, style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text('${member.cityName}  ·  član od ${formatDate(member.createdAt)}  ·  '
+                    'broj karte ${member.membershipNumber}'),
+                Text('${member.email}  ·  ${member.phoneNumber ?? 'bez telefona'}'),
+                const SizedBox(height: 4),
+                Text(
+                  member.isBlocked
+                      ? 'Status: Blokiran (${member.blockReason ?? ''})'
+                      : 'Status: Aktivan  ·  Aktivne posudbe: ${member.activeLoans} od $_maxLoans',
+                  key: const ValueKey('member-status'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: member.isBlocked ? scheme.error : Colors.green.shade700,
+                  ),
+                ),
               ]),
             ),
+            member.isBlocked
+                ? OutlinedButton(
+                    key: const ValueKey('member-activate'),
+                    onPressed: _activate,
+                    child: const Text('Aktiviraj člana'),
+                  )
+                : OutlinedButton(
+                    key: const ValueKey('member-block'),
+                    onPressed: _block,
+                    child: const Text('Blokiraj člana'),
+                  ),
           ]),
           const SizedBox(height: 12),
           Expanded(

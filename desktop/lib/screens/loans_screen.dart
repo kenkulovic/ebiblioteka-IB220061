@@ -67,47 +67,97 @@ class _LoansScreenState extends State<LoansScreen> {
     }
   }
 
-  Future<void> _return(Loan loan) async {
-    final api = context.read<AppState>().api;
+  // Panel povrata ispod tabele: odabrana posudba i pregled obračuna (rok, datum povrata, kašnjenje, zakasnina).
+  Loan? _returning;
+  ReturnPreview? _preview;
+  bool _returnBusy = false;
 
-    // Pregled povrata: rok, datum povrata, dani kašnjenja i zakasnina koja će biti obračunata.
-    ReturnPreview preview;
+  Future<void> _openReturn(Loan loan) async {
+    final api = context.read<AppState>().api;
     try {
-      preview = await api.returnPreview(loan.id);
+      final preview = await api.returnPreview(loan.id);
+      if (!mounted) return;
+      setState(() {
+        _returning = loan;
+        _preview = preview;
+      });
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, error: true);
-      return;
     }
-    if (!mounted) return;
+  }
 
-    final fineText = preview.daysLate == 0
-        ? 'Nema kašnjenja, zakasnina se ne obračunava.'
-        : 'Kašnjenje: ${preview.daysLate} d., zakasnina: ${formatKm(preview.fineAmountKm)}.';
+  void _closeReturn() => setState(() {
+        _returning = null;
+        _preview = null;
+      });
+
+  Future<void> _confirmReturn() async {
+    final loan = _returning!;
+    final preview = _preview!;
     final ok = await confirm(
       context,
-      title: 'Povrat knjige',
-      message: 'Evidentirati povrat knjige "${loan.bookTitle}" (${loan.userFullName})?\n\n'
-          'Rok povrata: ${formatDate(preview.dueDate)}\n'
-          'Datum povrata: ${formatDate(preview.returnDate)}\n'
-          '$fineText',
+      title: 'Potvrda povrata',
+      message: 'Evidentirati povrat knjige "${loan.bookTitle}" (${loan.userFullName})?'
+          '${preview.daysLate == 0 ? '' : ' Bit će obračunata zakasnina od ${formatKm(preview.fineAmountKm)}.'}',
       confirmText: 'Evidentiraj povrat',
     );
     if (!ok || !mounted) return;
 
+    setState(() => _returnBusy = true);
     try {
-      final returned = await api.returnLoan(loan.id);
-      if (mounted) {
-        showMessage(
-          context,
-          returned.fineId == null
-              ? 'Povrat je evidentiran.'
-              : 'Povrat je evidentiran. Knjiga je vraćena s kašnjenjem, obračunata je zakasnina.',
-        );
-      }
+      final returned = await context.read<AppState>().api.returnLoan(loan.id);
+      if (!mounted) return;
+      showMessage(
+        context,
+        returned.fineId == null
+            ? 'Povrat knjige "${loan.bookTitle}" je evidentiran.'
+            : 'Povrat knjige "${loan.bookTitle}" je evidentiran, obračunata je zakasnina.',
+      );
+      _closeReturn();
       _listKey.currentState?.reload();
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _returnBusy = false);
     }
+  }
+
+  Widget? _returnPanel() {
+    final loan = _returning;
+    final preview = _preview;
+    if (loan == null || preview == null) return null;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      key: const ValueKey('return-panel'),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Povrat knjige – ${loan.bookTitle} (${loan.userFullName})',
+            style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Wrap(spacing: 24, children: [
+          Text('Rok povrata: ${formatDate(preview.dueDate)}'),
+          Text('Datum povrata: ${formatDate(preview.returnDate)}'),
+          Text('Kašnjenje: ${preview.daysLate} dana'),
+          Text(
+            'Zakasnina: ${formatKm(preview.fineAmountKm)}',
+            style: preview.daysLate > 0 ? TextStyle(color: scheme.error, fontWeight: FontWeight.w600) : null,
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          FilledButton(onPressed: _returnBusy ? null : _confirmReturn, child: const Text('Potvrdi povrat')),
+          const SizedBox(width: 8),
+          TextButton(onPressed: _returnBusy ? null : _closeReturn, child: const Text('Odustani')),
+        ]),
+      ]),
+    );
   }
 
   @override
@@ -153,6 +203,7 @@ class _LoansScreenState extends State<LoansScreen> {
       trailing: [
         FilledButton.icon(onPressed: _issue, icon: const Icon(Icons.add), label: const Text('Izdaj knjigu')),
       ],
+      footer: _returnPanel(),
       columns: const ['', 'Knjiga', 'Član', 'Posuđeno', 'Rok povrata', 'Vraćeno', 'Status', ''],
       fetch: (page, search) => api.loans(page: page, search: search, filter: _filter, dueTo: _dueTo),
       rowBuilder: (loan, reload) => DataRow(cells: [
@@ -166,7 +217,7 @@ class _LoansScreenState extends State<LoansScreen> {
             ? Text('Kasni ${loan.daysOverdue} d.', style: TextStyle(color: scheme.error, fontWeight: FontWeight.bold))
             : Text(Labels.loanStatus(loan.status))),
         DataCell(loan.isActive
-            ? TextButton(onPressed: () => _return(loan), child: const Text('Povrat'))
+            ? TextButton(onPressed: () => _openReturn(loan), child: const Text('Povrat'))
             : const SizedBox.shrink()),
       ]),
     );

@@ -155,6 +155,26 @@ void main() {
     await tester.tap(find.text('Potvrdi').first);
     await waitFor(tester, find.textContaining('Nema slobodnih primjeraka'));
 
+    // Odbijanje: panel ispod tabele s obaveznim razlogom (dugme je neaktivno dok razlog nema 10 znakova).
+    await tester.tap(find.widgetWithText(TextButton, 'Odbij').first);
+    await waitFor(tester, find.byKey(const ValueKey('cancel-panel')));
+    final rejectButton = find.widgetWithText(FilledButton, 'Odbij i obavijesti');
+    expect(tester.widget<FilledButton>(rejectButton).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('cancel-reason')), 'Kratko');
+    await settle(tester);
+    expect(tester.widget<FilledButton>(rejectButton).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('cancel-reason')), 'Knjiga je povučena radi oštećenja.');
+    await settle(tester);
+    expect(tester.widget<FilledButton>(rejectButton).onPressed, isNotNull);
+    await tester.tap(find.widgetWithText(TextButton, 'Odustani'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('cancel-panel')), findsNothing);
+
+    // Izborom rezervacije prikazuje se historija statusa (audit trag).
+    await tester.tap(find.byTooltip('Historija statusa').first);
+    await waitFor(tester, find.byKey(const ValueKey('history-panel')));
+    expect(find.textContaining('Kreirano: Na čekanju'), findsOneWidget);
+
     // Država koju koriste gradovi i autori: brisanje je onemogućeno uz objašnjenje i broj zapisa.
     await openSection(tester, 'Šifarnici');
     await settle(tester);
@@ -273,7 +293,7 @@ void main() {
     await waitFor(tester, find.text('Nema podataka.'));
   });
 
-  testWidgets('blokiranje i odblokiranje clana', (tester) async {
+  testWidgets('blokiranje i aktiviranje clana iz detalja', (tester) async {
     await startApp(tester);
     await login(tester, 'desktop', 'test');
     await waitFor(tester, find.text('Ukupno: 17'));
@@ -281,18 +301,21 @@ void main() {
     await openSection(tester, 'Članovi');
     await waitFor(tester, find.text('Tarik Delić'));
 
-    // Pretragom ostaje samo Tarikov red, pa je dugme "Blokiraj" jednoznačno.
+    // U tabeli je samo "Detalji"; blokiranje je u detaljima člana.
     await tester.enterText(find.byKey(const ValueKey('list-search')), 'Tarik');
     await tester.tap(find.text('Traži'));
     await waitFor(tester, find.text('Ukupno: 1'));
-    await tester.tap(find.widgetWithText(TextButton, 'Blokiraj'));
-    await settle(tester);
+    expect(find.widgetWithText(TextButton, 'Blokiraj'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Detalji'));
+    await waitFor(tester, find.byKey(const ValueKey('member-block')));
 
-    // Dijalog ima dugme "X" koje ga zatvara bez promjene.
-    await tester.tap(find.byKey(const ValueKey('dialog-close')));
+    // Dijalog za razlog ima dugme "X" koje ga zatvara bez promjene.
+    await tester.tap(find.byKey(const ValueKey('member-block')));
     await settle(tester);
-    expect(find.byType(AlertDialog), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, 'Blokiraj'));
+    await tester.tap(find.byKey(const ValueKey('dialog-close')).last);
+    await settle(tester);
+    expect(find.text('Blokiranje člana'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('member-block')));
     await settle(tester);
 
     // Razlog je obavezan: dugme je onemogućeno dok nema 10 znakova.
@@ -301,17 +324,20 @@ void main() {
     await tester.enterText(find.byType(TextField).last, 'Probno blokiranje');
     await settle(tester);
     await tester.tap(confirmButton);
-    await waitFor(tester, find.text('Član je blokiran.'));
-    await waitFor(tester, find.text('Odblokiraj'));
+    await waitFor(tester, find.text('Član Tarik Delić je blokiran.'));
+    await waitFor(tester, find.textContaining('Status: Blokiran (Probno blokiranje)'));
 
-    // Odblokiranje.
-    await tester.tap(find.text('Odblokiraj'));
+    // Ponovno aktiviranje uz potvrdu.
+    await tester.tap(find.byKey(const ValueKey('member-activate')));
     await settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Odblokiraj'));
-    await waitFor(tester, find.text('Član je odblokiran.'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Aktiviraj'));
+    await waitFor(tester, find.text('Član Tarik Delić je ponovo aktivan.'));
+    await waitFor(tester, find.textContaining('Status: Aktivan'));
+    await tester.tap(find.byKey(const ValueKey('dialog-close')));
+    await waitFor(tester, find.text('Aktivan'));
   });
 
-  testWidgets('detalji clana i pregled povrata', (tester) async {
+  testWidgets('detalji clana i panel povrata', (tester) async {
     await startApp(tester);
     await login(tester, 'desktop', 'test');
     await waitFor(tester, find.text('Ukupno: 17'));
@@ -323,8 +349,9 @@ void main() {
     await tester.tap(find.text('Traži'));
     await waitFor(tester, find.text('Ukupno: 1'));
     await tester.tap(find.widgetWithText(TextButton, 'Detalji'));
-    await waitFor(tester, find.text('Član: Tarik Delić'));
-    expect(find.textContaining('Broj karte:'), findsOneWidget);
+    await waitFor(tester, find.text('Detalji člana'));
+    expect(find.textContaining('broj karte CL-000006'), findsOneWidget);
+    expect(find.textContaining('Aktivne posudbe:'), findsOneWidget);
     // Historija ima pretragu po naslovu knjige.
     await waitFor(tester, find.byKey(const ValueKey('history-search')));
     await tester.enterText(find.byKey(const ValueKey('history-search')), 'nepostojeći naslov');
@@ -336,17 +363,26 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('dialog-close')));
     await settle(tester);
-    expect(find.text('Član: Tarik Delić'), findsNothing);
+    expect(find.text('Detalji člana'), findsNothing);
 
-    // Pregled povrata prije potvrde: rok, datum povrata i zakasnina; odustajanje ne mijenja ništa.
+    // Panel povrata ispod tabele: rok, datum povrata, kašnjenje i zakasnina; odustajanje ne mijenja ništa.
     await openSection(tester, 'Posudbe');
     await waitFor(tester, find.widgetWithText(TextButton, 'Povrat'));
     await tester.tap(find.widgetWithText(TextButton, 'Povrat').first);
-    await waitFor(tester, find.textContaining('Datum povrata:'));
+    await waitFor(tester, find.byKey(const ValueKey('return-panel')));
+    expect(find.textContaining('Datum povrata:'), findsOneWidget);
     expect(find.textContaining('Rok povrata:'), findsOneWidget);
+    expect(find.textContaining('Kašnjenje:'), findsOneWidget);
+    expect(find.textContaining('Zakasnina:'), findsOneWidget);
+
+    // "Potvrdi povrat" traži potvrdu; Otkaži u potvrdi ne mijenja ništa.
+    await tester.tap(find.widgetWithText(FilledButton, 'Potvrdi povrat'));
+    await waitFor(tester, find.text('Potvrda povrata'));
     await tester.tap(find.widgetWithText(TextButton, 'Otkaži'));
     await settle(tester);
-    expect(find.textContaining('Datum povrata:'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Odustani'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('return-panel')), findsNothing);
   });
 
   testWidgets('knjiga u upotrebi, brzo dodavanje iz forme, rok povrata i preuzimanje rezervacije', (tester) async {
@@ -412,8 +448,11 @@ void main() {
 
     await openSection(tester, 'Izvještaji');
     await waitFor(tester, find.text('Izvještaj o posudbama'));
-    expect(find.text('Izvještaj o zakasninama i uplatama'), findsOneWidget);
-    expect(find.text('Izvezi u PDF'), findsNWidgets(2));
+    expect(find.text('Izvještaj o zakasninama'), findsOneWidget);
+    expect(find.text('Generiši PDF'), findsNWidgets(2));
+    // Svaki izvještaj ima svoj period (od – do).
+    expect(find.text('Od datuma'), findsNWidgets(2));
+    expect(find.text('Do datuma'), findsNWidgets(2));
     expect(find.textContaining('10 najposuđivanijih knjiga'), findsOneWidget);
     expect(find.text('Posudbe po kategorijama'), findsOneWidget);
     expect(find.textContaining('Članovi sa zakasninama'), findsOneWidget);

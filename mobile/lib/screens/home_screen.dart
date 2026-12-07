@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../ui/api_image.dart';
-import '../ui/recommendation_tile.dart';
+import 'book_details_screen.dart';
 import 'my_library_screen.dart';
 import 'recommendations_screen.dart';
 
@@ -197,8 +197,42 @@ class _HomeScreenState extends State<HomeScreen> {
       return const [Padding(padding: EdgeInsets.all(16), child: Text('Za sada nema preporuka.'))];
     }
 
+    // Prve tri preporuke u redu: naslovnica, naslov i kratko objašnjenje; dodir otvara detalje knjige.
+    final scheme = Theme.of(context).colorScheme;
     return [
-      for (final r in _recommendations!) RecommendationTile(recommendation: r),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final r in _recommendations!.take(3))
+            Expanded(
+              child: InkWell(
+                key: ValueKey('home-recommendation-${r.book.id}'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => BookDetailsScreen(bookId: r.book.id, title: r.book.title)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    ApiImage(
+                      url: r.book.hasCover ? _api.bookCoverUrl(r.book.id) : null,
+                      width: double.infinity,
+                      height: 140,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(r.book.title,
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge),
+                    Text(r.explanation,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.primary)),
+                  ]),
+                ),
+              ),
+            ),
+          for (var i = _recommendations!.length; i < 3; i++) const Expanded(child: SizedBox.shrink()),
+        ]),
+      ),
       Align(
         alignment: Alignment.centerRight,
         child: TextButton(

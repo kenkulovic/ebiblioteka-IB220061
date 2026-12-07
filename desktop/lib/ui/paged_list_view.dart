@@ -13,6 +13,7 @@ class PagedListView<T> extends StatefulWidget {
     this.leading = const [],
     this.trailing = const [],
     this.emptyText = 'Nema podataka.',
+    this.footer,
   });
 
   final Future<PagedResult<T>> Function(int page, String search) fetch;
@@ -26,6 +27,9 @@ class PagedListView<T> extends StatefulWidget {
   final List<Widget> leading;
   final List<Widget> trailing;
   final String emptyText;
+
+  /// Panel ispod tabele (npr. povrat knjige ili razlog otkazivanja za odabrani red).
+  final Widget? footer;
 
   @override
   State<PagedListView<T>> createState() => PagedListViewState<T>();
@@ -120,6 +124,7 @@ class PagedListViewState<T> extends State<PagedListView<T>> {
           ),
         Expanded(child: _buildContent(context)),
         _buildPager(),
+        if (widget.footer != null) widget.footer!,
       ],
     );
   }
