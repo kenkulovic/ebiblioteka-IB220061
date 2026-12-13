@@ -19,4 +19,9 @@ public class PaymentDto
     public decimal? RefundedAmountEur { get; set; }
     public string? RefundReason { get; set; }
     public string? RefundedBy { get; set; }
+
+    // Popunjava se samo u odgovoru na potvrdu uplate (capture): da li je ograničenje člana prestalo
+    // i, ako nije, zašto i dalje važi (blokada ili druga neplaćena zakasnina).
+    public bool? RestrictionLifted { get; set; }
+    public string? RemainingRestriction { get; set; }
 }

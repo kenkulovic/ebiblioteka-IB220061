@@ -23,27 +23,34 @@ public static partial class DbSeeder
     private static async Task SeedUsersAsync(IServiceProvider services, AppDbContext db)
     {
         var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
-        var cities = await db.Cities.ToDictionaryAsync(c => c.Name, c => c.Id);
 
-        await CreateUserAsync(userManager, "desktop", "Bibliotekar", "Glavni", "CL-000000", cities["Mostar"], Roles.Administrator);
-        await CreateUserAsync(userManager, "mobile", "Lejla", "Hodžić", "CL-000001", cities["Mostar"], Roles.Member);
-        await CreateUserAsync(userManager, "maja", "Maja", "Perić", "CL-000002", cities["Sarajevo"], Roles.Member);
-        await CreateUserAsync(userManager, "adnan", "Adnan", "Kovač", "CL-000003", cities["Mostar"], Roles.Member);
-        await CreateUserAsync(userManager, "emir", "Emir", "Softić", "CL-000004", cities["Tuzla"], Roles.Member);
-        await CreateUserAsync(userManager, "amra", "Amra", "Begić", "CL-000005", cities["Sarajevo"], Roles.Member);
-        await CreateUserAsync(userManager, "tarik", "Tarik", "Delić", "CL-000006", cities["Banja Luka"], Roles.Member);
-        await CreateUserAsync(userManager, "sara", "Sara", "Marić", "CL-000007", cities["Mostar"], Roles.Member);
+        // Gradovi se čitaju tek kad treba kreirati korisnika (prvo pokretanje). Pokretanje API-ja ne smije zavisiti
+        // od naziva u šifarniku: bibliotekar može preimenovati grad, pa se nepostojeći naziv zamjenjuje prvim gradom.
+        NameMap? cities = null;
+        async Task<int?> City(string name) => (cities ??= new NameMap(
+            await db.Cities.ToDictionaryAsync(c => c.Name, c => c.Id)))[name];
+
+        await CreateUserAsync(userManager, City, "desktop", "Bibliotekar", "Glavni", "CL-000000", "Mostar", Roles.Administrator);
+        await CreateUserAsync(userManager, City, "mobile", "Lejla", "Hodžić", "CL-000001", "Mostar", Roles.Member);
+        await CreateUserAsync(userManager, City, "maja", "Maja", "Perić", "CL-000002", "Sarajevo", Roles.Member);
+        await CreateUserAsync(userManager, City, "adnan", "Adnan", "Kovač", "CL-000003", "Mostar", Roles.Member);
+        await CreateUserAsync(userManager, City, "emir", "Emir", "Softić", "CL-000004", "Tuzla", Roles.Member);
+        await CreateUserAsync(userManager, City, "amra", "Amra", "Begić", "CL-000005", "Sarajevo", Roles.Member);
+        await CreateUserAsync(userManager, City, "tarik", "Tarik", "Delić", "CL-000006", "Banja Luka", Roles.Member);
+        await CreateUserAsync(userManager, City, "sara", "Sara", "Marić", "CL-000007", "Mostar", Roles.Member);
     }
 
     private static async Task CreateUserAsync(
-    UserManager<ApplicationUser> userManager,
-    string userName,
-    string firstName,
-    string lastName,
-    string membershipNumber,
-    int cityId,
-    string role)
+        UserManager<ApplicationUser> userManager,
+        Func<string, Task<int?>> cityId,
+        string userName,
+        string firstName,
+        string lastName,
+        string membershipNumber,
+        string cityName,
+        string role)
     {
+        // Prvo se provjerava postoji li korisnik: za postojećeg se gradovi uopšte ne čitaju.
         var existing = await userManager.FindByNameAsync(userName);
         if (existing != null)
         {
@@ -57,6 +64,13 @@ public static partial class DbSeeder
             return;
         }
 
+        var city = await cityId(cityName);
+        if (city == null)
+        {
+            // Bez ijednog grada demo korisnik se ne može kreirati, ali API se i dalje pokreće.
+            return;
+        }
+
         var user = new ApplicationUser
         {
             UserName = userName,
@@ -66,7 +80,7 @@ public static partial class DbSeeder
             FirstName = firstName,
             LastName = lastName,
             MembershipNumber = membershipNumber,
-            CityId = cityId,
+            CityId = city.Value,
             CreatedAt = DateTime.UtcNow,
             ProfileImage = await ReadProfileImageAsync(userName)
         };
@@ -84,6 +98,20 @@ public static partial class DbSeeder
     {
         var path = Path.Combine(AppContext.BaseDirectory, "SeedData", "Users", userName + ".png");
         return File.Exists(path) ? await File.ReadAllBytesAsync(path) : null;
+    }
+
+    // Pretraga šifarnika po nazivu za početne podatke: nepostojeći naziv (npr. preimenovan zapis)
+    // daje prvi postojeći zapis umjesto greške, pa pokretanje API-ja ne zavisi od izmjena u šifarnicima.
+    private sealed class NameMap
+    {
+        private readonly Dictionary<string, int> _ids;
+
+        public NameMap(Dictionary<string, int> ids) => _ids = ids;
+
+        public bool IsEmpty => _ids.Count == 0;
+
+        public int? this[string name] =>
+            _ids.TryGetValue(name, out var id) ? id : _ids.Count > 0 ? _ids.Values.Min() : null;
     }
 
     // Stalan (ponovljiv) izmišljen broj telefona izveden iz broja članske karte.

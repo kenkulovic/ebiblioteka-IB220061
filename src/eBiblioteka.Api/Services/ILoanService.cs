@@ -8,6 +8,7 @@ public interface ILoanService
     Task<LoanDto> ReturnAsync(int adminId, int loanId);
     Task<LoanDto> ExtendAsync(int userId, int loanId);
     Task<PagedResultDto<LoanDto>> GetMineAsync(int userId, LoanQueryDto query);
+    Task<LoanDetailsDto> GetMineDetailsAsync(int userId, int loanId);
     Task<PagedResultDto<LoanDto>> GetAllAsync(LoanQueryDto query);
 
     Task<IssueCheckDto> CheckIssueAsync(int userId, int bookId);

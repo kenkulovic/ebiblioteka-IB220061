@@ -312,6 +312,10 @@ class LibraryApi {
   Future<PagedResult<Loan>> myLoans({int page = 1, int pageSize = 10, String? filter}) =>
       _page('/api/loans/mine', Loan.fromJson, page: page, pageSize: pageSize, extra: {'filter': filter});
 
+  /// Jedna posudba prijavljenog člana sa zakasninom i ocjenom; server provjerava da posudba pripada članu.
+  Future<LoanDetails> myLoan(int id) async =>
+      LoanDetails.fromJson(await client.get('/api/loans/mine/$id') as Map<String, dynamic>);
+
   Future<Loan> returnLoan(int id) async =>
       Loan.fromJson(await client.post('/api/loans/$id/return') as Map<String, dynamic>);
 

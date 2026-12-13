@@ -226,6 +226,24 @@ void main() {
     await settle(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Otkaži rezervaciju'));
     await waitFor(tester, find.text('Rezervacija je otkazana.'));
+    // Razlog otkazivanja dolazi sa servera u listi rezervacija.
+    await waitFor(tester, find.textContaining('Razlog: Otkazao član.'));
+  });
+
+  testWidgets('moje posudbe: filter po statusu', (tester) async {
+    await startApp(tester);
+    await login(tester, 'mobile', 'test');
+    await waitFor(tester, find.text('Dobrodošli, Lejla'));
+
+    await openLibraryTab(tester, 'Posudbe');
+    await waitFor(tester, find.text('Kameni spavač'));
+
+    // Samo vraćene: aktivna posudba "Kameni spavač" nestaje iz liste.
+    await tester.tap(find.byKey(const ValueKey('my-loans-filter')));
+    await settle(tester);
+    await tester.tap(find.text('Vraćene').last);
+    await waitGone(tester, find.text('Kameni spavač'));
+    await waitFor(tester, find.text('Životinjska farma'));
   });
 
   testWidgets('posudbe: produzenje i ocjenjivanje', (tester) async {
@@ -405,6 +423,8 @@ void main() {
     // WebView otvara stranicu za odobrenje (lazni PayPal), koja kao i pravi PayPal preusmjerava na
     // povratnu adresu. Aplikacija presrece povratak, a server potvrdjuje uplatu (capture).
     await waitFor(tester, find.text('Plaćanje je uspješno'));
+    // Maja je imala samo ovu zakasninu: server javlja da je ograničenje prestalo.
+    expect(find.byKey(const ValueKey('restriction-lifted')), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Gotovo'));
     await waitFor(tester, find.textContaining('Plaćeno'));
     expect(find.widgetWithText(FilledButton, 'Plati putem PayPal-a'), findsNothing);

@@ -91,6 +91,9 @@ public class ReviewService : IReviewService
     public async Task<PagedResultDto<ReviewDto>> GetMineAsync(int userId, PagedQueryDto query) =>
         await Project(_db.Reviews.AsNoTracking().Where(r => r.UserId == userId)).ToPagedAsync(query);
 
+    public async Task<ReviewDto?> GetForLoanAsync(int loanId) =>
+        await Project(_db.Reviews.AsNoTracking().Where(r => r.LoanId == loanId)).FirstOrDefaultAsync();
+
     private static IQueryable<ReviewDto> Project(IQueryable<Review> reviews) =>
         reviews
             .OrderByDescending(r => r.CreatedAt)

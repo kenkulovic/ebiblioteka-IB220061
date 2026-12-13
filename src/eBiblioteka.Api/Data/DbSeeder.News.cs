@@ -12,7 +12,11 @@ public static partial class DbSeeder
             return;
         }
 
-        var adminId = await db.Users.Where(u => u.UserName == "desktop").Select(u => u.Id).FirstAsync();
+        var adminId = await db.Users.Where(u => u.UserName == "desktop").Select(u => (int?)u.Id).FirstOrDefaultAsync();
+        if (adminId == null)
+        {
+            return;
+        }
         var now = DateTime.UtcNow;
         var items = new[]
         {
@@ -41,7 +45,7 @@ public static partial class DbSeeder
                 Text = item.Text,
                 Image = await File.ReadAllBytesAsync(path),
                 PublishedAt = now - item.Age,
-                CreatedByUserId = adminId
+                CreatedByUserId = adminId.Value
             });
         }
 

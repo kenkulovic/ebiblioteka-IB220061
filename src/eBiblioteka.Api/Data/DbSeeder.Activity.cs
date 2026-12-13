@@ -22,7 +22,7 @@ public static partial class DbSeeder
         var admin = users["desktop"];
         var now = DateTime.UtcNow;
 
-        // Vraćene posudbe s ocjenom (zadržavanje knjige: 10 dana, rok je 14).
+        // Vraćene posudbe s ocjenom (zadržavanje knjige do 10 dana, rok je 14).
         var readings = new[]
         {
             // Lejla voli domaće klasike, a distopiju ne.
@@ -76,7 +76,9 @@ public static partial class DbSeeder
         foreach (var reading in readings)
         {
             var borrowed = now.AddDays(-reading.DaysAgo);
-            var returned = borrowed.AddDays(10);
+            // Knjiga se zadržava 10 dana, a posudba iz posljednjih 10 dana vraćena je jučer:
+            // datum povrata je uvijek između datuma posudbe i današnjeg dana, nikad u budućnosti.
+            var returned = borrowed.AddDays(Math.Min(10, reading.DaysAgo - 1));
 
             var loan = new Loan
             {
@@ -98,7 +100,7 @@ public static partial class DbSeeder
                     BookId = loan.BookId,
                     Rating = reading.Rating.Value,
                     Comment = reading.Comment,
-                    CreatedAt = returned.AddDays(1)
+                    CreatedAt = returned.AddHours(12)
                 });
             }
         }

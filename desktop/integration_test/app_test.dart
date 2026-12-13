@@ -242,6 +242,8 @@ void main() {
     await settle(tester);
     expect(find.text('Naslov je obavezan.'), findsOneWidget);
     expect(find.text('Odaberite kategoriju.'), findsOneWidget);
+    // Ograničenja naslovnice su navedena uz polje (provjera veličine i formata radi se i u formi).
+    expect(find.text('PNG ili JPEG, do 2 MB'), findsOneWidget);
 
     await tester.enterText(find.widgetWithText(TextFormField, 'Naslov *'), bookTitle);
 
@@ -450,6 +452,9 @@ void main() {
     await waitFor(tester, find.text('Izvještaj o posudbama'));
     expect(find.text('Izvještaj o zakasninama'), findsOneWidget);
     expect(find.text('Generiši PDF'), findsNWidgets(2));
+    // Uz preuzimanje PDF-a svaki izvještaj ima i zasebnu akciju za ispis.
+    expect(find.byKey(const ValueKey('izvjestaj-posudbe-print')), findsOneWidget);
+    expect(find.byKey(const ValueKey('izvjestaj-zakasnine-print')), findsOneWidget);
     // Svaki izvještaj ima svoj period (od – do).
     expect(find.text('Od datuma'), findsNWidgets(2));
     expect(find.text('Do datuma'), findsNWidgets(2));

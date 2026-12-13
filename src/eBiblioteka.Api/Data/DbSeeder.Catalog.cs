@@ -23,35 +23,39 @@ public static partial class DbSeeder
             return;
         }
 
-        var countries = await db.Countries.ToDictionaryAsync(c => c.Name, c => c.Id);
-        var categories = await db.Categories.ToDictionaryAsync(c => c.Name, c => c.Id);
-        var publishers = await db.Publishers.ToDictionaryAsync(p => p.Name, p => p.Id);
+        var countries = new NameMap(await db.Countries.ToDictionaryAsync(c => c.Name, c => c.Id));
+        var categories = new NameMap(await db.Categories.ToDictionaryAsync(c => c.Name, c => c.Id));
+        var publishers = new NameMap(await db.Publishers.ToDictionaryAsync(p => p.Name, p => p.Id));
+        if (countries.IsEmpty || categories.IsEmpty)
+        {
+            return;
+        }
 
         var authors = new Dictionary<string, Author>
         {
-            ["andric"] = NewAuthor("Ivo", "Andrić", countries["Bosna i Hercegovina"],
+            ["andric"] = NewAuthor("Ivo", "Andrić", countries["Bosna i Hercegovina"]!.Value,
                 "Bosanski i jugoslavenski pisac, dobitnik Nobelove nagrade za književnost 1961. godine."),
-            ["selimovic"] = NewAuthor("Meša", "Selimović", countries["Bosna i Hercegovina"],
+            ["selimovic"] = NewAuthor("Meša", "Selimović", countries["Bosna i Hercegovina"]!.Value,
                 "Pisac iz Tuzle, autor romana o savjesti i pojedincu u vremenu u kojem živi."),
-            ["dizdar"] = NewAuthor("Mak", "Dizdar", countries["Bosna i Hercegovina"],
+            ["dizdar"] = NewAuthor("Mak", "Dizdar", countries["Bosna i Hercegovina"]!.Value,
                 "Pjesnik koji je u poeziju unio motive srednjovjekovnih bosanskih stećaka."),
-            ["copic"] = NewAuthor("Branko", "Ćopić", countries["Bosna i Hercegovina"],
+            ["copic"] = NewAuthor("Branko", "Ćopić", countries["Bosna i Hercegovina"]!.Value,
                 "Pisac za djecu i odrasle, poznat po humoru i toplim pričama o djetinjstvu."),
-            ["krleza"] = NewAuthor("Miroslav", "Krleža", countries["Hrvatska"],
+            ["krleza"] = NewAuthor("Miroslav", "Krleža", countries["Hrvatska"]!.Value,
                 "Hrvatski pisac i enciklopedist, jedan od najuticajnijih autora regije u 20. stoljeću."),
-            ["kis"] = NewAuthor("Danilo", "Kiš", countries["Srbija"],
+            ["kis"] = NewAuthor("Danilo", "Kiš", countries["Srbija"]!.Value,
                 "Pisac koji se u prozi bavio sudbinom pojedinca u totalitarnim sistemima."),
-            ["marquez"] = NewAuthor("Gabriel", "García Márquez", countries["Kolumbija"],
+            ["marquez"] = NewAuthor("Gabriel", "García Márquez", countries["Kolumbija"]!.Value,
                 "Kolumbijski pisac, predstavnik magijskog realizma i nobelovac iz 1982. godine."),
-            ["tolstoj"] = NewAuthor("Lav", "Tolstoj", countries["Rusija"],
+            ["tolstoj"] = NewAuthor("Lav", "Tolstoj", countries["Rusija"]!.Value,
                 "Ruski pisac, autor jednih od najpoznatijih romana svjetske književnosti."),
-            ["orwell"] = NewAuthor("George", "Orwell", countries["Velika Britanija"],
+            ["orwell"] = NewAuthor("George", "Orwell", countries["Velika Britanija"]!.Value,
                 "Britanski pisac i novinar, poznat po djelima o politici i nadzoru."),
-            ["hawking"] = NewAuthor("Stephen", "Hawking", countries["Velika Britanija"],
+            ["hawking"] = NewAuthor("Stephen", "Hawking", countries["Velika Britanija"]!.Value,
                 "Britanski fizičar koji je široj publici približio kosmologiju i crne rupe."),
-            ["malcolm"] = NewAuthor("Noel", "Malcolm", countries["Velika Britanija"],
+            ["malcolm"] = NewAuthor("Noel", "Malcolm", countries["Velika Britanija"]!.Value,
                 "Britanski historičar koji se bavio historijom Balkana."),
-            ["frank"] = NewAuthor("Anne", "Frank", countries["Njemačka"],
+            ["frank"] = NewAuthor("Anne", "Frank", countries["Njemačka"]!.Value,
                 "Autorica dnevnika nastalog tokom skrivanja u Amsterdamu u Drugom svjetskom ratu.")
         };
 
@@ -121,7 +125,7 @@ public static partial class DbSeeder
                 PageCount = seed.Pages,
                 Description = seed.Description,
                 TotalCopies = seed.Copies,
-                CategoryId = categories[seed.Category],
+                CategoryId = categories[seed.Category]!.Value,
                 PublisherId = publishers[seed.Publisher],
                 CoverImage = await ReadCoverAsync(seed.CoverSlug)
             };

@@ -23,6 +23,7 @@ public class FineDto
     public PaymentMethod? PaymentMethod { get; set; }
     public bool HasPendingPayment => PendingPaymentId.HasValue;
 
-    // Uplata koja je pokrenuta, ali nije završena; član je može otkazati.
+    // Online plaćanje pokrenuto u posljednjih 30 minuta, a nije završeno; član ga može otkazati.
+    // Starije plaćanje na čekanju smatra se napuštenim, pa se ovdje ne vraća.
     public int? PendingPaymentId { get; set; }
 }

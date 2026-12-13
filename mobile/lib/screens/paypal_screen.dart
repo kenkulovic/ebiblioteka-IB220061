@@ -36,6 +36,7 @@ class PayPalScreen extends StatefulWidget {
 class _PayPalScreenState extends State<PayPalScreen> {
   _Stage _stage = _Stage.starting;
   PaymentInit? _payment;
+  Payment? _captured;
   WebViewController? _web;
   String? _error;
 
@@ -95,8 +96,13 @@ class _PayPalScreenState extends State<PayPalScreen> {
     setState(() => _stage = _Stage.capturing);
 
     try {
-      await _api.capturePayment(_payment!.paymentId);
-      if (mounted) setState(() => _stage = _Stage.success);
+      final captured = await _api.capturePayment(_payment!.paymentId);
+      if (mounted) {
+        setState(() {
+          _captured = captured;
+          _stage = _Stage.success;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -221,8 +227,19 @@ class _PayPalScreenState extends State<PayPalScreen> {
               const SizedBox(height: 12),
               Text('Plaćanje je uspješno', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
-              Text('Zakasnina ${formatKm(widget.fine.amount)} je plaćena. Ograničenje na vašem računu je uklonjeno.',
-                  textAlign: TextAlign.center),
+              Text('Zakasnina ${formatKm(widget.fine.amount)} je plaćena.', textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              // Poruka o ograničenju prema podatku sa servera: drugo neplaćena zakasnina ili blokada i dalje ograničavaju.
+              if (_captured?.restrictionLifted == true)
+                const Text('Ograničenje na vašem računu je uklonjeno: ponovo možete rezervisati i posuđivati knjige.',
+                    key: ValueKey('restriction-lifted'), textAlign: TextAlign.center)
+              else
+                Text(
+                  'Ograničenje na vašem računu i dalje važi. ${_captured?.remainingRestriction ?? ''}',
+                  key: const ValueKey('restriction-remains'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               const SizedBox(height: 20),
               FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Gotovo')),
             ]),

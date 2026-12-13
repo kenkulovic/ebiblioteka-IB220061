@@ -234,7 +234,7 @@ class _MemberDetailsDialogState extends State<_MemberDetailsDialog> {
                 Expanded(
                   child: TabBarView(children: [
                     _HistoryList<Loan>(
-                      load: (search) async => (await api.loans(userId: member.id, search: search, pageSize: 50)).items,
+                      load: (search, page) => api.loans(userId: member.id, search: search, page: page, pageSize: 20),
                       line: (l) => ListTile(
                         dense: true,
                         leading: ApiImage(url: l.bookHasCover ? api.bookCoverUrl(l.bookId) : null, width: 30, height: 42),
@@ -245,8 +245,8 @@ class _MemberDetailsDialogState extends State<_MemberDetailsDialog> {
                       ),
                     ),
                     _HistoryList<Reservation>(
-                      load: (search) async =>
-                          (await api.reservations(userId: member.id, search: search, pageSize: 50)).items,
+                      load: (search, page) =>
+                          api.reservations(userId: member.id, search: search, page: page, pageSize: 20),
                       line: (r) => ListTile(
                         dense: true,
                         leading: ApiImage(url: r.bookHasCover ? api.bookCoverUrl(r.bookId) : null, width: 30, height: 42),
@@ -256,7 +256,7 @@ class _MemberDetailsDialogState extends State<_MemberDetailsDialog> {
                       ),
                     ),
                     _HistoryList<Fine>(
-                      load: (search) async => (await api.fines(userId: member.id, search: search, pageSize: 50)).items,
+                      load: (search, page) => api.fines(userId: member.id, search: search, page: page, pageSize: 20),
                       line: (f) => ListTile(
                         dense: true,
                         leading: ApiImage(url: f.bookHasCover ? api.bookCoverUrl(f.bookId) : null, width: 30, height: 42),
@@ -277,10 +277,11 @@ class _MemberDetailsDialogState extends State<_MemberDetailsDialog> {
   }
 }
 
+/// Historija člana po stranicama: pretraga po naslovu i dugme "Učitaj još" za sljedeću stranicu.
 class _HistoryList<T> extends StatefulWidget {
   const _HistoryList({required this.load, required this.line});
 
-  final Future<List<T>> Function(String search) load;
+  final Future<PagedResult<T>> Function(String search, int page) load;
   final Widget Function(T item) line;
 
   @override
@@ -288,11 +289,50 @@ class _HistoryList<T> extends StatefulWidget {
 }
 
 class _HistoryListState<T> extends State<_HistoryList<T>> {
-  late Future<List<T>> _future = widget.load('');
+  final List<T> _items = [];
+  String _search = '';
+  int _page = 0;
+  int _total = 0;
+  bool _loading = false;
+  String? _error;
 
-  void _search(String text) => setState(() {
-        _future = widget.load(text.trim());
+  bool get _hasMore => _items.length < _total;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNext();
+  }
+
+  void _searchFor(String text) {
+    setState(() {
+      _search = text.trim();
+      _items.clear();
+      _page = 0;
+      _total = 0;
+    });
+    _loadNext();
+  }
+
+  Future<void> _loadNext() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.load(_search, _page + 1);
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(result.items);
+        _total = result.totalCount;
+        _page++;
       });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -307,26 +347,27 @@ class _HistoryListState<T> extends State<_HistoryList<T>> {
             border: OutlineInputBorder(),
             isDense: true,
           ),
-          onSubmitted: _search,
+          onSubmitted: _searchFor,
         ),
       ),
       Expanded(
-        child: FutureBuilder<List<T>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              final error = snapshot.error;
-              return Center(child: Text(error is ApiException ? error.message : 'Podaci nisu dostupni.'));
-            }
-
-            final items = snapshot.data!;
-            if (items.isEmpty) return const Center(child: Text('Nema zapisa.'));
-            return ListView(children: [for (final item in items) widget.line(item)]);
-          },
-        ),
+        child: _error != null && _items.isEmpty
+            ? Center(child: Text(_error!))
+            : _items.isEmpty
+                ? Center(child: _loading ? const CircularProgressIndicator() : const Text('Nema zapisa.'))
+                : ListView(children: [
+                    for (final item in _items) widget.line(item),
+                    if (_hasMore)
+                      Center(
+                        child: _loading
+                            ? const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator())
+                            : TextButton(
+                                key: const ValueKey('history-more'),
+                                onPressed: _loadNext,
+                                child: Text('Učitaj još (${_items.length} od $_total)'),
+                              ),
+                      ),
+                  ]),
       ),
     ]);
   }

@@ -16,17 +16,23 @@ public class LoanService : ILoanService
     private readonly AppDbContext _db;
     private readonly IMemberEligibilityService _eligibility;
     private readonly INotificationService _notifications;
+    private readonly IFineService _fines;
+    private readonly IReviewService _reviews;
     private readonly ILogger<LoanService> _logger;
 
     public LoanService(
         AppDbContext db,
         IMemberEligibilityService eligibility,
         INotificationService notifications,
+        IFineService fines,
+        IReviewService reviews,
         ILogger<LoanService> logger)
     {
         _db = db;
         _eligibility = eligibility;
         _notifications = notifications;
+        _fines = fines;
+        _reviews = reviews;
         _logger = logger;
     }
 
@@ -355,6 +361,22 @@ public class LoanService : ILoanService
     {
         var loans = _db.Loans.AsNoTracking().Where(l => l.UserId == userId);
         return await FilterAndProject(loans, query, includeMemberSearch: false).ToPagedAsync(query);
+    }
+
+    public async Task<LoanDetailsDto> GetMineDetailsAsync(int userId, int loanId)
+    {
+        // Član vidi samo svoju posudbu; tuđa se prikazuje kao nepostojeća.
+        var loan = await Project(_db.Loans.AsNoTracking().Where(l => l.Id == loanId && l.UserId == userId),
+                DateTime.UtcNow.Date)
+            .FirstOrDefaultAsync()
+            ?? throw new NotFoundException("Posudba nije pronađena.");
+
+        return new LoanDetailsDto
+        {
+            Loan = loan,
+            Fine = await _fines.GetForLoanAsync(loanId),
+            Review = await _reviews.GetForLoanAsync(loanId)
+        };
     }
 
     public async Task<PagedResultDto<LoanDto>> GetAllAsync(LoanQueryDto query)

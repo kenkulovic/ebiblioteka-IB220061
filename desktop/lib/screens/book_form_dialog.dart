@@ -45,6 +45,15 @@ class _BookFormDialogState extends State<BookFormDialog> {
   bool _saving = false;
   String? _error;
   String? _authorsError;
+  String? _coverError;
+
+  // Server prihvata naslovnicu do 2 MB, u formatu PNG ili JPEG; ista provjera radi se i u formi.
+  static const _maxCoverBytes = 2 * 1024 * 1024;
+
+  // Id knjige nakon prvog uspješnog snimanja: ako slanje naslovnice ne uspije, ponovno snimanje
+  // ažurira istu knjigu umjesto da kreira duplikat.
+  late int? _bookId = widget.bookId;
+  bool _createdHere = false;
 
   LibraryApi get _api => context.read<AppState>().api;
 
@@ -135,11 +144,26 @@ class _BookFormDialogState extends State<BookFormDialog> {
     if (file == null) return;
 
     final bytes = await file.readAsBytes();
+    final error = _validateCover(bytes);
     setState(() {
-      _newCover = bytes;
-      _newCoverName = file.name;
-      _removeCover = false;
+      _coverError = error;
+      if (error == null) {
+        _newCover = bytes;
+        _newCoverName = file.name;
+        _removeCover = false;
+      }
     });
+  }
+
+  /// Ista pravila kao na serveru: najviše 2 MB i stvarni format PNG ili JPEG (provjera prvih bajtova, ne ekstenzije).
+  String? _validateCover(Uint8List bytes) {
+    if (bytes.length > _maxCoverBytes) {
+      final mb = (bytes.length / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',');
+      return 'Naslovnica može imati najviše 2 MB (odabrana: $mb MB).';
+    }
+    final isPng = bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+    final isJpeg = bytes.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+    return isPng || isJpeg ? null : 'Naslovnica mora biti slika u formatu PNG ili JPEG.';
   }
 
   Future<void> _save() async {
@@ -164,12 +188,30 @@ class _BookFormDialogState extends State<BookFormDialog> {
         authorIds: _authors.map((a) => a.id).toList(),
       );
 
-      final saved = widget.bookId == null ? await _api.createBook(body) : await _api.updateBook(widget.bookId!, body);
+      final saved = _bookId == null ? await _api.createBook(body) : await _api.updateBook(_bookId!, body);
+      if (_bookId == null) {
+        _bookId = saved.id;
+        _createdHere = true;
+      }
 
-      if (_newCover != null) {
-        await _api.setBookCover(saved.id, _newCoverName, _newCover!);
-      } else if (_removeCover && _hadCover) {
-        await _api.removeBookCover(saved.id);
+      try {
+        if (_newCover != null) {
+          await _api.setBookCover(saved.id, _newCoverName, _newCover!);
+          _hadCover = true;
+          _newCover = null;
+        } else if (_removeCover && _hadCover) {
+          await _api.removeBookCover(saved.id);
+          _hadCover = false;
+        }
+      } on ApiException catch (e) {
+        // Knjiga je sačuvana; forma ostaje otvorena, a ponovno snimanje ažurira istu knjigu i šalje samo naslovnicu.
+        if (mounted) {
+          setState(() {
+            _coverError = 'Knjiga je sačuvana, ali naslovnica nije: ${e.message}';
+            _saving = false;
+          });
+        }
+        return;
       }
 
       if (mounted) {
@@ -192,7 +234,11 @@ class _BookFormDialogState extends State<BookFormDialog> {
       title: DialogTitle(widget.bookId == null ? 'Nova knjiga' : 'Izmjena knjige'),
       content: SizedBox(width: 640, child: _loading ? const SizedBox(height: 160, child: Center(child: CircularProgressIndicator())) : _form()),
       actions: [
-        TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Otkaži')),
+        // Ako je knjiga već kreirana (a naslovnica nije prošla), lista se svejedno osvježava.
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, _createdHere),
+          child: const Text('Otkaži'),
+        ),
         FilledButton(onPressed: _saving || _loading ? null : _save, child: const Text('Sačuvaj')),
       ],
     );
@@ -216,12 +262,27 @@ class _BookFormDialogState extends State<BookFormDialog> {
                     Image.memory(_newCover!, width: 110, height: 156, fit: BoxFit.cover)
                   else
                     ApiImage(
-                      url: (widget.bookId != null && _hadCover && !_removeCover) ? _api.bookCoverUrl(widget.bookId!) : null,
+                      url: (_bookId != null && _hadCover && !_removeCover) ? _api.bookCoverUrl(_bookId!) : null,
                       width: 110,
                       height: 156,
                     ),
                   const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _pickCover, child: const Text('Naslovnica...')),
+                  OutlinedButton(
+                    key: const ValueKey('book-cover-pick'),
+                    onPressed: _pickCover,
+                    child: const Text('Naslovnica...'),
+                  ),
+                  const SizedBox(width: 150, child: Text('PNG ili JPEG, do 2 MB', textAlign: TextAlign.center)),
+                  if (_coverError != null)
+                    SizedBox(
+                      width: 150,
+                      child: Text(
+                        _coverError!,
+                        key: const ValueKey('book-cover-error'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    ),
                   if (_newCover != null || (_hadCover && !_removeCover))
                     TextButton(
                       onPressed: () => setState(() {

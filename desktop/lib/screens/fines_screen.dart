@@ -99,7 +99,14 @@ class _FinesScreenState extends State<FinesScreen> {
         DataCell(Row(children: [
           if (f.isUnpaid && !f.hasPendingPayment)
             TextButton(onPressed: () => _payAtCounter(f), child: const Text('Označi plaćeno')),
-          if (f.isUnpaid && f.hasPendingPayment) const Text('Online plaćanje u toku'),
+          // Online plaćanje pokrenuto u posljednjih 30 minuta: šalterska uplata bi mogla dovesti do dvostruke naplate.
+          // Server ne vraća napušteno (starije) plaćanje, pa je tada dugme ponovo dostupno.
+          if (f.isUnpaid && f.hasPendingPayment)
+            const Tooltip(
+              message: 'Član je upravo pokrenuo online plaćanje. Šalterska uplata je moguća kad ga otkaže '
+                  'ili nakon 30 minuta.',
+              child: TextButton(onPressed: null, child: Text('Označi plaćeno')),
+            ),
           if (f.isPaid && f.paymentMethod == 'PayPal')
             TextButton(
               key: ValueKey('fine-refund-${f.id}'),

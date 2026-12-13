@@ -340,7 +340,15 @@ public class ReservationService : IReservationService
                 MembershipNumber = r.User.MembershipNumber,
                 BookId = r.BookId,
                 BookTitle = r.Book.Title,
-                BookHasCover = r.Book.CoverImage != null
+                BookHasCover = r.Book.CoverImage != null,
+                CancelReason = r.Status == ReservationStatus.Cancelled
+                    ? r.StatusHistory
+                        .Where(h => h.ToStatus == ReservationStatus.Cancelled)
+                        .OrderByDescending(h => h.ChangedAt)
+                        .ThenByDescending(h => h.Id)
+                        .Select(h => h.Reason)
+                        .FirstOrDefault()
+                    : null
             });
     }
 
@@ -359,7 +367,15 @@ public class ReservationService : IReservationService
                 MembershipNumber = r.User.MembershipNumber,
                 BookId = r.BookId,
                 BookTitle = r.Book.Title,
-                BookHasCover = r.Book.CoverImage != null
+                BookHasCover = r.Book.CoverImage != null,
+                CancelReason = r.Status == ReservationStatus.Cancelled
+                    ? r.StatusHistory
+                        .Where(h => h.ToStatus == ReservationStatus.Cancelled)
+                        .OrderByDescending(h => h.ChangedAt)
+                        .ThenByDescending(h => h.Id)
+                        .Select(h => h.Reason)
+                        .FirstOrDefault()
+                    : null
             })
             .FirstOrDefaultAsync()
             ?? throw new NotFoundException("Rezervacija nije pronađena.");

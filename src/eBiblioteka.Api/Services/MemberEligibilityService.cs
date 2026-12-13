@@ -29,9 +29,15 @@ public class MemberEligibilityService : IMemberEligibilityService
                 : $"Račun je blokiran: {user.BlockReason}";
         }
 
-        if (await _db.Fines.AnyAsync(f => f.UserId == userId && f.Status == FineStatus.Unpaid))
+        var unpaid = await _db.Fines.CountAsync(f => f.UserId == userId && f.Status == FineStatus.Unpaid);
+        if (unpaid == 1)
         {
             return "Postoji neplaćena zakasnina. Dok se ne plati, rezervacija i posudba knjiga nisu moguće.";
+        }
+
+        if (unpaid > 1)
+        {
+            return $"Postoje neplaćene zakasnine ({unpaid}). Dok se ne plate, rezervacija i posudba knjiga nisu moguće.";
         }
 
         return null;

@@ -78,6 +78,21 @@ void main() {
     );
   });
 
+  test('detalji jedne posudbe clana', () async {
+    final loans = (await member.myLoans(pageSize: 50)).items;
+    final withFine = loans.firstWhere((l) => l.fineId != null);
+    final details = await member.myLoan(withFine.id);
+    expect(details.loan.id, withFine.id);
+    expect(details.fine?.loanId, withFine.id);
+
+    // Tuđa posudba se ne vidi (server provjerava vlasnika).
+    final foreign = (await admin.loans(pageSize: 50)).items.firstWhere((l) => l.userId != withFine.userId);
+    await expectLater(
+      () => member.myLoan(foreign.id),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+    );
+  });
+
   test('moje stvari (clan)', () async {
     expect((await member.myLoans()).items, isNotEmpty);
     expect((await member.myReservations()).items, isA<List<Reservation>>());

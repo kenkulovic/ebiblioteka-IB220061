@@ -1,3 +1,4 @@
+using eBiblioteka.Api.Constants;
 using eBiblioteka.Api.Data;
 using eBiblioteka.Api.Data.Entities;
 using eBiblioteka.Api.Data.Enums;
@@ -29,9 +30,15 @@ public class FineService : IFineService
 
     public async Task<PagedResultDto<FineDto>> GetMineAsync(int userId, FineQueryDto query)
     {
+        // Član vidi prvo neplaćene zakasnine, pa grupe "Neplaćene" i "Plaćene i stornirane" rade i kroz više stranica.
         var fines = _db.Fines.AsNoTracking().Where(f => f.UserId == userId);
-        return await FilterAndProject(fines, query, includeMemberSearch: false).ToPagedAsync(query);
+        return await FilterAndProject(fines, query, includeMemberSearch: false, unpaidFirst: true).ToPagedAsync(query);
     }
+
+    public async Task<FineDto?> GetForLoanAsync(int loanId) =>
+        await FilterAndProject(_db.Fines.AsNoTracking().Where(f => f.LoanId == loanId),
+                new FineQueryDto(), includeMemberSearch: false)
+            .FirstOrDefaultAsync();
 
     public async Task<FineDto> PayAtCounterAsync(int adminId, int fineId)
     {
@@ -49,13 +56,27 @@ public class FineService : IFineService
             throw new ConflictException("Zakasnina je stornirana i ne naplaćuje se.");
         }
 
-        // Ako je član već pokrenuo online plaćanje, šalterska uplata bi dovela do dvostruke naplate.
-        if (await _db.Payments.AnyAsync(p => p.FineId == fineId && p.Status == PaymentStatus.Pending))
+        var now = DateTime.UtcNow;
+        var staleBefore = now.AddMinutes(-LibraryRules.PendingPaymentMinutes);
+
+        // Online plaćanje pokrenuto u posljednjih 30 minuta može još uspjeti: šalterska uplata bi tada
+        // dovela do dvostruke naplate. Starije plaćanje je napušteno (aplikacija zatvorena prije odobrenja).
+        if (await _db.Payments.AnyAsync(p =>
+                p.FineId == fineId && p.Status == PaymentStatus.Pending && p.CreatedAt >= staleBefore))
         {
-            throw new ConflictException("Za ovu zakasninu je u toku online plaćanje.");
+            throw new ConflictException(
+                $"Član je upravo pokrenuo online plaćanje ove zakasnine. Šalterska uplata je moguća kad član " +
+                $"otkaže plaćanje ili nakon {LibraryRules.PendingPaymentMinutes} minuta.");
         }
 
-        var now = DateTime.UtcNow;
+        // Napušteno plaćanje se zatvara i šalterska uplata se upisuje u istoj transakciji. Zatvaranje ide prvo,
+        // jer baza dozvoljava samo jednu otvorenu ili završenu uplatu po zakasnini.
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var abandoned = await _db.Payments
+            .Where(p => p.FineId == fineId && p.Status == PaymentStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, PaymentStatus.Failed));
+
         fine.Status = FineStatus.Paid;
         fine.PaidAt = now;
 
@@ -72,11 +93,13 @@ public class FineService : IFineService
         _notifications.AddWithEmail(fine.UserId, "Zakasnina plaćena",
             $"Evidentirana je uplata zakasnine od {fine.Amount:0.00} KM za knjigu \"{fine.Loan.Book.Title}\".");
 
-        // Zakasnina i uplata se snimaju zajedno.
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         await _notifications.SendPendingEmailsAsync();
 
-        _logger.LogInformation("Zakasnina {FineId} plaćena na šalteru (bibliotekar {AdminId})", fineId, adminId);
+        _logger.LogInformation(
+            "Zakasnina {FineId} plaćena na šalteru (bibliotekar {AdminId}), zatvoreno napuštenih online plaćanja: {Abandoned}",
+            fineId, adminId, abandoned);
 
         return await FilterAndProject(_db.Fines.AsNoTracking().Where(f => f.Id == fineId),
                 new FineQueryDto(), includeMemberSearch: false)
@@ -86,8 +109,12 @@ public class FineService : IFineService
     private static IQueryable<FineDto> FilterAndProject(
         IQueryable<Fine> fines,
         FineQueryDto query,
-        bool includeMemberSearch)
+        bool includeMemberSearch,
+        bool unpaidFirst = false)
     {
+        // Plaćanje na čekanju duže od 30 minuta smatra se napuštenim i ne prikazuje se kao "u toku".
+        var staleBefore = DateTime.UtcNow.AddMinutes(-LibraryRules.PendingPaymentMinutes);
+
         if (query.UserId.HasValue)
         {
             fines = fines.Where(f => f.UserId == query.UserId.Value);
@@ -109,8 +136,11 @@ public class FineService : IFineService
                 : fines.Where(f => f.Loan.Book.Title.Contains(search));
         }
 
-        return fines
-            .OrderByDescending(f => f.CreatedAt)
+        var ordered = unpaidFirst
+            ? fines.OrderBy(f => f.Status == FineStatus.Unpaid ? 0 : 1).ThenByDescending(f => f.CreatedAt)
+            : fines.OrderByDescending(f => f.CreatedAt);
+
+        return ordered
             .ThenByDescending(f => f.Id)
             .Select(f => new FineDto
             {
@@ -127,7 +157,7 @@ public class FineService : IFineService
                 UserId = f.UserId,
                 UserFullName = f.User.FirstName + " " + f.User.LastName,
                 PendingPaymentId = f.Payments
-                    .Where(p => p.Status == PaymentStatus.Pending)
+                    .Where(p => p.Status == PaymentStatus.Pending && p.CreatedAt >= staleBefore)
                     .Select(p => (int?)p.Id)
                     .FirstOrDefault(),
                 PaymentMethod = f.Payments

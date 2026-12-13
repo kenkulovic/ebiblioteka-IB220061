@@ -44,6 +44,11 @@ public class LoansController : ControllerBase
     public async Task<ActionResult<PagedResultDto<LoanDto>>> GetMine([FromQuery] LoanQueryDto query)
         => Ok(await _service.GetMineAsync(User.GetUserId(), query));
 
+    [HttpGet("mine/{id:int}")]
+    [Authorize(Roles = Roles.Member)]
+    public async Task<ActionResult<LoanDetailsDto>> GetMineDetails(int id)
+        => Ok(await _service.GetMineDetailsAsync(User.GetUserId(), id));
+
     [HttpPost("{id:int}/return")]
     [Authorize(Roles = Roles.Administrator)]
     public async Task<ActionResult<LoanDto>> Return(int id)

@@ -14,6 +14,9 @@ public class ReservationDto
     public int BookId { get; set; }
     public string BookTitle { get; set; } = string.Empty;
     public bool BookHasCover { get; set; }
+
+    // Razlog posljednjeg otkazivanja ili odbijanja (samo za otkazane rezervacije), za prikaz u listi.
+    public string? CancelReason { get; set; }
 }
 
 public class ReservationDetailsDto : ReservationDto

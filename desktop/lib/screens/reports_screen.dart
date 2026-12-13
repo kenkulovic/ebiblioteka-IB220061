@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:ebiblioteka_api/ebiblioteka_api.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -151,7 +152,7 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// Jedan izvještaj: period (od–do), filter, pregled i dugme za PDF.
+/// Jedan izvještaj: period (od–do), filter, pregled, preuzimanje PDF-a i ispis.
 class _ReportSection<T> extends StatefulWidget {
   const _ReportSection({
     super.key,
@@ -238,6 +239,19 @@ class _ReportSectionState<T> extends State<_ReportSection<T>> {
     }
   }
 
+  /// Ispis: isti PDF sa servera ide u sistemski dijalog za štampanje (izbor štampača, broja kopija...).
+  Future<void> _print() async {
+    try {
+      final bytes = await widget.pdf(_from, _to);
+      await Printing.layoutPdf(
+        name: '${widget.fileName}-${_stamp(_from)}-${_stamp(_to)}',
+        onLayout: (_) async => bytes,
+      );
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    }
+  }
+
   String _stamp(DateTime d) => '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
 
   Widget _dateField(String label, DateTime value, bool from) => SizedBox(
@@ -276,6 +290,13 @@ class _ReportSectionState<T> extends State<_ReportSection<T>> {
           onPressed: _validPeriod && !_loading ? _export : null,
           icon: const Icon(Icons.picture_as_pdf),
           label: const Text('Generiši PDF'),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          key: ValueKey('${widget.fileName}-print'),
+          onPressed: _validPeriod && !_loading ? _print : null,
+          icon: const Icon(Icons.print),
+          label: const Text('Ispiši'),
         ),
         if (_loading)
           const Padding(

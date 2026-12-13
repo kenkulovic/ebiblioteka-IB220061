@@ -12,10 +12,12 @@ import 'my_library_screen.dart';
 import 'paypal_screen.dart';
 
 /// Detalji posudbe (details dio master-details prikaza): datumi, kašnjenje, zakasnina, produženje i ocjena.
+/// Podaci se učitavaju s posebnog endpointa (GET /api/loans/mine/{id}): posudba, njena zakasnina i ocjena,
+/// pa ekran radi i za stare posudbe koje nisu na prvoj stranici liste.
 class LoanDetailsScreen extends StatefulWidget {
-  const LoanDetailsScreen({super.key, required this.loan});
+  const LoanDetailsScreen({super.key, required this.loanId});
 
-  final Loan loan;
+  final int loanId;
 
   @override
   State<LoanDetailsScreen> createState() => _LoanDetailsScreenState();
@@ -24,10 +26,13 @@ class LoanDetailsScreen extends StatefulWidget {
 class _LoanDetailsScreenState extends State<LoanDetailsScreen> {
   static const _autoRefresh = Duration(seconds: 20);
 
-  late Loan _loan = widget.loan;
-  Fine? _unpaidFine;
-  Review? _review;
+  LoanDetails? _details;
+  String? _error;
   Timer? _timer;
+
+  Loan get _loan => _details!.loan;
+  Review? get _review => _details?.review;
+  Fine? get _unpaidFine => _details?.fine?.isUnpaid == true ? _details!.fine : null;
 
   LibraryApi get _api => context.read<AppState>().api;
 
@@ -46,29 +51,15 @@ class _LoanDetailsScreenState extends State<LoanDetailsScreen> {
 
   Future<void> _refresh() async {
     try {
-      final loans = await _api.myLoans(pageSize: 50);
-      final loan = loans.items.where((l) => l.id == _loan.id).firstOrNull ?? _loan;
-
-      Fine? unpaid;
-      if (loan.fineStatus == 'Unpaid') {
-        final fines = await _api.myFines();
-        unpaid = fines.items.where((f) => f.loanId == loan.id && f.isUnpaid).firstOrNull;
-      }
-
-      Review? review;
-      if (loan.hasReview) {
-        final reviews = await _api.myReviews();
-        review = reviews.items.where((r) => r.loanId == loan.id).firstOrNull;
-      }
-
+      final details = await _api.myLoan(widget.loanId);
       if (!mounted) return;
       setState(() {
-        _loan = loan;
-        _unpaidFine = unpaid;
-        _review = review;
+        _details = details;
+        _error = null;
       });
-    } on ApiException {
-      // Prikazuju se posljednji poznati podaci; greška se vidi pri sljedećoj radnji.
+    } on ApiException catch (e) {
+      // Ako podaci već postoje, prikazuju se posljednji poznati; greška se vidi pri sljedećoj radnji.
+      if (mounted && _details == null) setState(() => _error = e.message);
     }
   }
 
@@ -119,134 +110,178 @@ class _LoanDetailsScreenState extends State<LoanDetailsScreen> {
     if (_loan.isActive) return _loan.daysOverdue;
     final returned = _loan.returnDate;
     if (returned == null) return 0;
-    final days = DateTime(returned.year, returned.month, returned.day)
-        .difference(DateTime(_loan.dueDate.year, _loan.dueDate.month, _loan.dueDate.day))
-        .inDays;
+    final days = DateTime(
+      returned.year,
+      returned.month,
+      returned.day,
+    ).difference(DateTime(_loan.dueDate.year, _loan.dueDate.month, _loan.dueDate.day)).inDays;
     return days > 0 ? days : 0;
   }
 
   Widget _row(IconData icon, String label, String value, {Color? color}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 12),
-        Expanded(child: Text(label)),
-        Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
-      ]),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Text(label)),
+          Text(
+            value,
+            style: TextStyle(fontWeight: FontWeight.w600, color: color),
+          ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_details == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Detalji posudbe')),
+        body: Center(
+          child: _error == null
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _refresh, child: const Text('Pokušaj ponovo')),
+                  ],
+                ),
+        ),
+      );
+    }
+
     final scheme = Theme.of(context).colorScheme;
     final loan = _loan;
     final blockedReason = loan.extensionBlockedReason;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detalji posudbe')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ApiImage(url: loan.bookHasCover ? _api.bookCoverUrl(loan.bookId) : null, width: 90, height: 128),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(loan.bookTitle, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Text(
-                Labels.loanStatus(loan.status, overdue: loan.isOverdue),
-                style: TextStyle(fontWeight: FontWeight.bold, color: loan.isOverdue ? scheme.error : null),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ApiImage(url: loan.bookHasCover ? _api.bookCoverUrl(loan.bookId) : null, width: 90, height: 128),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(loan.bookTitle, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    Text(
+                      Labels.loanStatus(loan.status, overdue: loan.isOverdue),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: loan.isOverdue ? scheme.error : null),
+                    ),
+                  ],
+                ),
               ),
-            ]),
+            ],
           ),
-        ]),
-        const SizedBox(height: 16),
-        const Divider(height: 1),
-        _row(Icons.event, 'Datum posudbe', formatDate(loan.loanDate)),
-        _row(Icons.event_available, 'Rok povrata', formatDate(loan.dueDate)),
-        _row(Icons.assignment_returned, 'Datum povrata', loan.returnDate == null ? '—' : formatDate(loan.returnDate)),
-        _row(Icons.timer_outlined, 'Dani kašnjenja', '$_daysLate', color: _daysLate > 0 ? scheme.error : null),
-        _row(
-          Icons.payments_outlined,
-          'Zakasnina',
-          loan.fineAmount == null ? 'Nema' : '${formatKm(loan.fineAmount!)} (${Labels.fineStatus(loan.fineStatus ?? '')})',
-        ),
-        _row(Icons.update, 'Iskorištena produženja', '${loan.extensionCount} od 1'),
-        const Divider(height: 24),
-        if (loan.isActive) ...[
-          FilledButton.icon(
-            key: const ValueKey('loan-extend'),
-            onPressed: blockedReason == null ? _extend : null,
-            icon: const Icon(Icons.update),
-            label: const Text('Produži za 7 dana'),
-          ),
-          if (blockedReason != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(blockedReason, key: const ValueKey('loan-extend-reason'), style: TextStyle(color: scheme.outline)),
-            ),
-        ],
-        if (!loan.isActive && !loan.hasReview)
-          FilledButton.icon(
-            key: const ValueKey('loan-rate'),
-            onPressed: _rate,
-            icon: const Icon(Icons.star_outline),
-            label: const Text('Ocijeni knjigu'),
-          ),
-        if (!loan.isActive && loan.hasReview) ...[
-          Text('Vaša ocjena', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 4),
-          if (_review != null) ...[
-            RatingStars(rating: _review!.rating.toDouble(), size: 24),
-            if (_review!.comment != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_review!.comment!)),
-          ],
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const ValueKey('loan-edit-rating'),
-            onPressed: _review == null ? null : _rate,
-            icon: const Icon(Icons.edit),
-            label: const Text('Izmijeni ocjenu'),
-          ),
-        ],
-        if (loan.fineId != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const ValueKey('loan-my-fines'),
-              onPressed: () async {
-                await Navigator.push<void>(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const MyLibraryScreen(initialTab: 2)),
-                );
-                await _refresh();
-              },
-              icon: const Icon(Icons.receipt_long),
-              label: const Text('Moje zakasnine'),
-            ),
-          ),
-        if (_unpaidFine != null) ...[
           const SizedBox(height: 16),
-          Card(
-            color: Colors.amber.shade50,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Za ovu posudbu postoji neplaćena zakasnina od ${formatKm(_unpaidFine!.amount)}.'),
-                const SizedBox(height: 8),
-                if (_unpaidFine!.hasPendingPayment)
-                  const Text('Plaćanje je započeto, a može se završiti ili otkazati na kartici Zakasnine.')
-                else
-                  FilledButton.icon(
-                    key: const ValueKey('loan-pay-fine'),
-                    onPressed: () => _pay(_unpaidFine!),
-                    icon: const Icon(Icons.payment),
-                    label: const Text('Plati putem PayPal-a'),
-                  ),
-              ]),
-            ),
+          const Divider(height: 1),
+          _row(Icons.event, 'Datum posudbe', formatDate(loan.loanDate)),
+          _row(Icons.event_available, 'Rok povrata', formatDate(loan.dueDate)),
+          _row(Icons.assignment_returned, 'Datum povrata', loan.returnDate == null ? '—' : formatDate(loan.returnDate)),
+          _row(Icons.timer_outlined, 'Dani kašnjenja', '$_daysLate', color: _daysLate > 0 ? scheme.error : null),
+          _row(
+            Icons.payments_outlined,
+            'Zakasnina',
+            loan.fineAmount == null
+                ? 'Nema'
+                : '${formatKm(loan.fineAmount!)} (${Labels.fineStatus(loan.fineStatus ?? '')})',
           ),
+          _row(Icons.update, 'Iskorištena produženja', '${loan.extensionCount} od 1'),
+          const Divider(height: 24),
+          if (loan.isActive) ...[
+            FilledButton.icon(
+              key: const ValueKey('loan-extend'),
+              onPressed: blockedReason == null ? _extend : null,
+              icon: const Icon(Icons.update),
+              label: const Text('Produži za 7 dana'),
+            ),
+            if (blockedReason != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  blockedReason,
+                  key: const ValueKey('loan-extend-reason'),
+                  style: TextStyle(color: scheme.outline),
+                ),
+              ),
+          ],
+          if (!loan.isActive && _review == null)
+            FilledButton.icon(
+              key: const ValueKey('loan-rate'),
+              onPressed: _rate,
+              icon: const Icon(Icons.star_outline),
+              label: const Text('Ocijeni knjigu'),
+            ),
+          if (!loan.isActive && _review != null) ...[
+            Text('Vaša ocjena', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 4),
+            if (_review != null) ...[
+              RatingStars(rating: _review!.rating.toDouble(), size: 24),
+              if (_review!.comment != null)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(_review!.comment!)),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('loan-edit-rating'),
+              onPressed: _rate,
+              icon: const Icon(Icons.edit),
+              label: const Text('Izmijeni ocjenu'),
+            ),
+          ],
+          if (loan.fineId != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('loan-my-fines'),
+                onPressed: () async {
+                  await Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const MyLibraryScreen(initialTab: 2)),
+                  );
+                  await _refresh();
+                },
+                icon: const Icon(Icons.receipt_long),
+                label: const Text('Moje zakasnine'),
+              ),
+            ),
+          if (_unpaidFine != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: Colors.amber.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Za ovu posudbu postoji neplaćena zakasnina od ${formatKm(_unpaidFine!.amount)}.'),
+                    const SizedBox(height: 8),
+                    if (_unpaidFine!.hasPendingPayment)
+                      const Text('Plaćanje je započeto, a može se završiti ili otkazati na kartici Zakasnine.')
+                    else
+                      FilledButton.icon(
+                        key: const ValueKey('loan-pay-fine'),
+                        onPressed: () => _pay(_unpaidFine!),
+                        icon: const Icon(Icons.payment),
+                        label: const Text('Plati putem PayPal-a'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }

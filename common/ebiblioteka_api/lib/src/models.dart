@@ -293,6 +293,18 @@ class Loan {
   bool get isActive => status == 'Active';
 }
 
+/// Detalji jedne posudbe člana s pripadajućom zakasninom i ocjenom (GET /api/loans/mine/{id}).
+class LoanDetails {
+  LoanDetails.fromJson(Map<String, dynamic> json)
+      : loan = Loan.fromJson(json['loan'] as Map<String, dynamic>),
+        fine = json['fine'] == null ? null : Fine.fromJson(json['fine'] as Map<String, dynamic>),
+        review = json['review'] == null ? null : Review.fromJson(json['review'] as Map<String, dynamic>);
+
+  final Loan loan;
+  final Fine? fine;
+  final Review? review;
+}
+
 class Reservation {
   Reservation.fromJson(Map<String, dynamic> json)
       : id = json['id'] as int,
@@ -305,6 +317,7 @@ class Reservation {
         bookId = json['bookId'] as int,
         bookTitle = json['bookTitle'] as String,
         bookHasCover = json['bookHasCover'] as bool,
+        cancelReason = json['cancelReason'] as String?,
         history = _list(json['history'], ReservationHistory.fromJson);
 
   final int id;
@@ -312,14 +325,8 @@ class Reservation {
   final DateTime createdAt;
   final DateTime? pickupDeadline;
 
-  /// Razlog posljednjeg otkazivanja ili odbijanja (null kad rezervacija nije otkazana ili razlog nije unesen).
-  String? get cancelReason {
-    if (status != 'Cancelled') return null;
-    for (final h in history.reversed) {
-      if (h.toStatus == 'Cancelled' && h.reason != null && h.reason!.isNotEmpty) return h.reason;
-    }
-    return null;
-  }
+  /// Razlog posljednjeg otkazivanja ili odbijanja; server ga vraća i u listi (null kad rezervacija nije otkazana).
+  final String? cancelReason;
 
   final int userId;
   final String userFullName;
@@ -408,7 +415,9 @@ class Payment {
         refundedAt = _dateOrNull(json['refundedAt']),
         refundedAmountEur = _doubleOrNull(json['refundedAmountEur']),
         refundReason = json['refundReason'] as String?,
-        refundedBy = json['refundedBy'] as String?;
+        refundedBy = json['refundedBy'] as String?,
+        restrictionLifted = json['restrictionLifted'] as bool?,
+        remainingRestriction = json['remainingRestriction'] as String?;
 
   final int id;
   final int fineId;
@@ -425,6 +434,10 @@ class Payment {
   final double? refundedAmountEur;
   final String? refundReason;
   final String? refundedBy;
+
+  /// Samo u odgovoru na potvrdu uplate: je li ograničenje člana prestalo i, ako nije, zašto i dalje važi.
+  final bool? restrictionLifted;
+  final String? remainingRestriction;
 
   bool get isPayPal => method == 'PayPal';
 

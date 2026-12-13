@@ -16,6 +16,7 @@ public class PaymentService : IPaymentService
     private readonly IPayPalClient _payPal;
     private readonly PayPalOptions _options;
     private readonly INotificationService _notifications;
+    private readonly IMemberEligibilityService _eligibility;
     private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
@@ -23,12 +24,14 @@ public class PaymentService : IPaymentService
         IPayPalClient payPal,
         PayPalOptions options,
         INotificationService notifications,
+        IMemberEligibilityService eligibility,
         ILogger<PaymentService> logger)
     {
         _db = db;
         _payPal = payPal;
         _options = options;
         _notifications = notifications;
+        _eligibility = eligibility;
         _logger = logger;
     }
 
@@ -124,7 +127,7 @@ public class PaymentService : IPaymentService
         // Idempotentnost: ponovljen poziv za završenu uplatu ne ponavlja nikakve efekte.
         if (payment.Status == PaymentStatus.Completed)
         {
-            return await GetDtoAsync(paymentId);
+            return await CapturedDtoAsync(paymentId, userId);
         }
 
         if (payment.Status != PaymentStatus.Pending || payment.PayPalOrderId == null)
@@ -170,7 +173,7 @@ public class PaymentService : IPaymentService
         if (claimed == 0)
         {
             await transaction.RollbackAsync();
-            return await GetDtoAsync(paymentId);
+            return await CapturedDtoAsync(paymentId, userId);
         }
 
         await _db.Fines
@@ -190,7 +193,18 @@ public class PaymentService : IPaymentService
         _logger.LogInformation("Uplata {PaymentId} završena, capture {CaptureId}, {AmountEur} EUR",
             paymentId, capture.CaptureId, capture.AmountEur);
 
-        return await GetDtoAsync(paymentId);
+        return await CapturedDtoAsync(paymentId, userId);
+    }
+
+    // Nakon plaćanja jedne zakasnine ograničenje prestaje samo ako član nije blokiran i nema drugih
+    // neplaćenih zakasnina; aplikacija prikazuje poruku prema ovom podatku sa servera.
+    private async Task<PaymentDto> CapturedDtoAsync(int paymentId, int userId)
+    {
+        var dto = await GetDtoAsync(paymentId);
+        var restriction = await _eligibility.GetRestrictionAsync(userId);
+        dto.RestrictionLifted = restriction == null;
+        dto.RemainingRestriction = restriction;
+        return dto;
     }
 
     public async Task<PaymentDto> CancelAsync(int userId, int paymentId)
